@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useStripe, useElements, PaymentElement } from '@stripe/react-stripe-js';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -123,7 +123,7 @@ export default function VerificationModal({ isOpen, onClose, selectedTier }: Ver
   };
 
   // Initialize subscription when modal opens
-  React.useEffect(() => {
+  useEffect(() => {
     if (isOpen && !clientSecret) {
       createSubscriptionMutation.mutate();
     }
