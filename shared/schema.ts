@@ -3,11 +3,10 @@ import { pgTable, text, varchar, timestamp, integer, boolean, jsonb } from "driz
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// --- Users ---
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  email: text("email").notNull().unique(),
-  password: text("password").notNull(),
+  walletAddress: text("wallet_address").notNull().unique(),
   displayName: text("display_name").notNull(),
   bio: text("bio"),
   avatar: text("avatar"),
@@ -16,12 +15,11 @@ export const users = pgTable("users", {
   tokenBalance: integer("token_balance").default(0),
   followersCount: integer("followers_count").default(0),
   followingCount: integer("following_count").default(0),
-  stripeCustomerId: text("stripe_customer_id"),
-  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// --- Posts ---
 export const posts = pgTable("posts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   authorId: varchar("author_id").references(() => users.id).notNull(),
@@ -35,6 +33,7 @@ export const posts = pgTable("posts", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// --- Comments ---
 export const comments = pgTable("comments", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   postId: varchar("post_id").references(() => posts.id).notNull(),
@@ -43,6 +42,7 @@ export const comments = pgTable("comments", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// --- Likes ---
 export const likes = pgTable("likes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   postId: varchar("post_id").references(() => posts.id).notNull(),
@@ -50,6 +50,7 @@ export const likes = pgTable("likes", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// --- Follows ---
 export const follows = pgTable("follows", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   followerId: varchar("follower_id").references(() => users.id).notNull(),
@@ -57,6 +58,7 @@ export const follows = pgTable("follows", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// --- Messages ---
 export const messages = pgTable("messages", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   senderId: varchar("sender_id").references(() => users.id).notNull(),
@@ -67,6 +69,18 @@ export const messages = pgTable("messages", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// --- Transactions ---
+export const transactions = pgTable("transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  type: text("type").$type<'earn' | 'spend' | 'tip' | 'reward'>().notNull(),
+  amount: integer("amount").notNull(),
+  description: text("description").notNull(),
+  relatedId: varchar("related_id"), // post_id, quest_id, etc.
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// --- Quests ---
 export const quests = pgTable("quests", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   title: text("title").notNull(),
@@ -78,6 +92,7 @@ export const quests = pgTable("quests", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// --- UserQuests ---
 export const userQuests = pgTable("user_quests", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").references(() => users.id).notNull(),
@@ -88,17 +103,7 @@ export const userQuests = pgTable("user_quests", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const transactions = pgTable("transactions", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").references(() => users.id).notNull(),
-  type: text("type").$type<'earn' | 'spend' | 'tip' | 'reward'>().notNull(),
-  amount: integer("amount").notNull(),
-  description: text("description").notNull(),
-  relatedId: varchar("related_id"), // post_id, quest_id, etc.
-  createdAt: timestamp("created_at").defaultNow(),
-});
-
-// Insert schemas
+// --- Insert Schemas ---
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   createdAt: true,
@@ -121,17 +126,17 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
-export const insertQuestSchema = createInsertSchema(quests).omit({
-  id: true,
-  createdAt: true,
-});
-
 export const insertTransactionSchema = createInsertSchema(transactions).omit({
   id: true,
   createdAt: true,
 });
 
-// Types
+export const insertQuestSchema = createInsertSchema(quests).omit({
+  id: true,
+  createdAt: true,
+});
+
+// --- Types ---
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type Post = typeof posts.$inferSelect;
@@ -142,8 +147,8 @@ export type Like = typeof likes.$inferSelect;
 export type Follow = typeof follows.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
+export type Transaction = typeof transactions.$inferSelect;
+export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
 export type Quest = typeof quests.$inferSelect;
 export type InsertQuest = z.infer<typeof insertQuestSchema>;
 export type UserQuest = typeof userQuests.$inferSelect;
-export type Transaction = typeof transactions.$inferSelect;
-export type InsertTransaction = z.infer<typeof insertTransactionSchema>;

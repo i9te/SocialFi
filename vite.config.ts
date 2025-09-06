@@ -1,37 +1,35 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import path from "path";
-import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import path from 'path'
 
 export default defineConfig({
-  plugins: [
-    react(),
-    runtimeErrorOverlay(),
-    ...(process.env.NODE_ENV !== "production" &&
-    process.env.REPL_ID !== undefined
-      ? [
-          await import("@replit/vite-plugin-cartographer").then((m) =>
-            m.cartographer(),
-          ),
-        ]
-      : []),
-  ],
+  // Your existing plugins configuration
+  plugins: [react()],
+
+  // Your existing resolve alias configuration
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
       "@shared": path.resolve(import.meta.dirname, "shared"),
-      "@assets": path.resolve(import.meta.dirname, "attached_assets"),
     },
   },
-  root: path.resolve(import.meta.dirname, "client"),
+
+  // Your existing root directory configuration
+  root: path.resolve(import.meta.dirname, 'client'),
+
+  // Your existing build configuration
   build: {
-    outDir: path.resolve(import.meta.dirname, "dist/public"),
+    outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
   },
+
+  // This is the missing server configuration block.
+  // It is required to make the dev server accessible on the network.
   server: {
-    fs: {
-      strict: true,
-      deny: ["**/.*"],
-    },
+    // '0.0.0.0' makes the server listen on all available network interfaces.
+    host: '0.0.0.0', 
+    port: 5173,
+    // Ensures Vite will fail if the port is already in use.
+    strictPort: true,
   },
-});
+})

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -6,21 +6,64 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { InsertPost } from "@shared/schema";
+import { supabase } from "@/lib/supabaseClient"; // Import Supabase client
 
-// Mock current user - in real app this would come from auth context
-const CURRENT_USER = {
-  id: "current-user-id",
-  displayName: "You",
-  username: "your_username",
-  avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?ixlib=rb-4.0.3&auto=format&fit=crop&w=120&h=120",
-};
+// Type for the current user, adjust to your user profile table schema
+interface CurrentUser {
+  id: string;
+  display_name: string;
+  username: string;
+  avatar_url: string;
+}
 
 export default function PostComposer() {
   const [content, setContent] = useState("");
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(["", ""]);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null); // State to store the current user
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    // Function to fetch the current logged-in user's data
+    const fetchUser = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        // If there is a logged-in user, fetch their profile data from the database
+        const { data: profile, error } = await supabase
+          .from('profiles') // Replace 'profiles' with your actual user profile table name
+          .select(`id, display_name, username, avatar_url`)
+          .eq('id', session.user.id)
+          .single();
+
+        if (error) {
+          console.error('Error fetching current user profile:', error.message);
+        } else {
+          setCurrentUser({
+            id: profile.id,
+            display_name: profile.display_name,
+            username: profile.username,
+            avatar_url: profile.avatar_url,
+          });
+        }
+      } else {
+        setCurrentUser(null);
+      }
+    };
+    
+    fetchUser();
+
+    // Optional: Listen for authentication state changes in real-time
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+        fetchUser(); // Re-run the fetch user function when the auth state changes
+      }
+    });
+
+    return () => {
+      authListener?.subscription.unsubscribe();
+    };
+  }, []);
 
   const createPostMutation = useMutation({
     mutationFn: async (postData: InsertPost) => {
@@ -51,6 +94,15 @@ export default function PostComposer() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!currentUser) {
+      toast({
+        title: "Not signed in",
+        description: "Please sign in to create a post.",
+        variant: "destructive",
+      });
+      return;
+    }
     
     if (!content.trim() && (!showPoll || pollOptions.every(opt => !opt.trim()))) {
       toast({
@@ -62,7 +114,7 @@ export default function PostComposer() {
     }
 
     const postData: InsertPost = {
-      authorId: CURRENT_USER.id,
+      authorId: currentUser.id,
       content: content.trim(),
       pollOptions: showPoll 
         ? pollOptions.filter(opt => opt.trim()).map(option => ({ option: option.trim(), votes: 0 }))
@@ -90,6 +142,11 @@ export default function PostComposer() {
     setPollOptions(newOptions);
   };
 
+  // Display null or a loading state if the user is not yet loaded
+  if (!currentUser) {
+    return null;
+  }
+
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm p-6" data-testid="post-composer">
       <form onSubmit={handleSubmit}>
@@ -98,9 +155,9 @@ export default function PostComposer() {
           <div className="flex-shrink-0">
             <div className="gradient-bg p-0.5 rounded-full">
               <Avatar className="w-12 h-12">
-                <AvatarImage src={CURRENT_USER.avatar} alt="Your avatar" />
+                <AvatarImage src={currentUser.avatar_url} alt="Your avatar" />
                 <AvatarFallback className="bg-white">
-                  {CURRENT_USER.displayName.charAt(0).toUpperCase()}
+                  {currentUser.display_name.charAt(0).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
             </div>
@@ -212,7 +269,7 @@ export default function PostComposer() {
               <Button
                 type="submit"
                 className="gradient-bg text-white px-6 py-2 rounded-full font-semibold hover:shadow-lg transition-shadow"
-                disabled={createPostMutation.isPending || (!content.trim() && (!showPoll || pollOptions.every(opt => !opt.trim())))}
+                disabled={!currentUser || createPostMutation.isPending || (!content.trim() && (!showPoll || pollOptions.every(opt => !opt.trim())))}
                 data-testid="button-submit-post"
               >
                 {createPostMutation.isPending ? (

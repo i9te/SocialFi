@@ -1,83 +1,161 @@
-import { useQuery } from "@tanstack/react-query";
-import PostComposer from "@/components/social/post-composer";
-import PostCard from "@/components/social/post-card";
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAccount } from "wagmi";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Post } from "@shared/schema";
+import VerificationBadge from "@/components/ui/verification-badge";
+import { Link } from 'react-router-dom';
 
-export default function Home() {
-  const { data: posts, isLoading } = useQuery<Post[]>({
-    queryKey: ['/api/posts'],
+// Import the new function
+import { supabase } from "@/lib/supabaseClient";
+
+// Define the shape of our data. A Post now includes nested Profile info.
+interface PostWithAuthor {
+  id: number;
+  content: string;
+  created_at: string;
+  user_id: string;
+  // This profile data will be joined and returned by our database function
+  profiles: {
+    username: string;
+    display_name: string;
+    avatar_url?: string;
+    is_verified?: boolean;
+    verification_tier?: 'blue' | 'gold';
+  };
+}
+
+// --- Reusable Child Components ---
+// Component for the "Create Post" form
+function PostComposer({ currentUserId, currentUserAvatar }: { currentUserId: string, currentUserAvatar?: string }) {
+    const [content, setContent] = useState("");
+    const queryClient = useQueryClient();
+    const createPostMutation = useMutation({
+        mutationFn: (newPost: { content: string, user_id: string }) => {
+            if (!supabase) throw new Error("Supabase client is not available.");
+            return supabase.from('posts').insert(newPost);
+        },
+        onSuccess: () => {
+            setContent("");
+            queryClient.invalidateQueries({ queryKey: ['feed'] });
+        },
+        onError: (error) => {
+            alert(`Could not create post: ${error.message}`);
+        }
+    });
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!content.trim()) return;
+        createPostMutation.mutate({ content, user_id: currentUserId });
+    };
+    return (
+        <Card>
+            <CardContent className="p-4">
+                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                    <div className="flex gap-4">
+                         <Avatar>
+                            <AvatarImage src={currentUserAvatar} />
+                            <AvatarFallback>?</AvatarFallback>
+                        </Avatar>
+                        <Textarea
+                            placeholder="What's happening?"
+                            value={content}
+                            onChange={(e) => setContent(e.target.value)}
+                            className="flex-1 border-none focus:ring-0"
+                        />
+                    </div>
+                    <div className="flex justify-end">
+                        <Button type="submit" disabled={!content.trim() || createPostMutation.isPending}>
+                            {createPostMutation.isPending ? "Posting..." : "Post"}
+                        </Button>
+                    </div>
+                </form>
+            </CardContent>
+        </Card>
+    );
+}
+
+// Component to display a single post card in the feed
+function PostCard({ post }: { post: PostWithAuthor }) {
+    return (
+        <Card>
+            <CardContent className="p-4 flex gap-4">
+                <Avatar>
+                    <AvatarImage src={post.profiles.avatar_url} />
+                    <AvatarFallback>{post.profiles.display_name.charAt(0).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-2 flex-wrap">
+                        <span className="font-bold">{post.profiles.display_name}</span>
+                        <VerificationBadge isVerified={post.profiles.is_verified} tier={post.profiles.verification_tier} />
+                        <Link to={`/${post.profiles.username}`}>
+                            <span className="text-sm text-muted-foreground hover:underline">@{post.profiles.username}</span>
+                        </Link>
+                        <span className="text-sm text-muted-foreground">&middot;</span>
+                        <span className="text-sm text-muted-foreground">{new Date(post.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap">{post.content}</p>
+                </div>
+            </CardContent>
+        </Card>
+    );
+}
+
+// --- Main Page Component ---
+export default function HomePage() {
+    const { address } = useAccount();
+
+  // Get the current user's full profile to get their ID and avatar
+  const { data: currentUserProfile } = useQuery({
+    queryKey: ['profile', address],
+    queryFn: async () => {
+        if (!address || !supabase) return null;
+        const { data } = await supabase.from('profiles').select('*').eq('wallet_address', address).single();
+        return data;
+    },
+    enabled: !!address && !!supabase, // Add a check for supabase
+  });
+  const currentUserId = currentUserProfile?.id;
+  
+  // Fetch the user's feed using a custom Supabase RPC function
+  const { data: feed, isLoading: isFeedLoading } = useQuery({
+    queryKey: ['feed', currentUserId],
+    queryFn: async () => {
+        if (!currentUserId || !supabase) return [];
+        const { data, error } = await supabase.rpc('get_feed_for_user', { requestor_id: currentUserId });
+        if (error) throw new Error(error.message);
+        return data as PostWithAuthor[];
+    },
+    enabled: !!currentUserId && !!supabase, // Add a check for supabase
   });
 
   return (
     <>
-      {/* Header */}
       <header className="sticky top-0 z-40 glass-effect border-b border-border">
-        <div className="flex h-16 items-center gap-x-4 px-4 sm:gap-x-6 sm:px-6 lg:px-8">
-          <div className="flex flex-1 items-center gap-x-4">
-            <div className="lg:hidden gradient-bg w-8 h-8 rounded-full flex items-center justify-center">
-              <span className="text-white font-bold text-sm">I9</span>
-            </div>
-            <h1 className="text-xl font-semibold text-foreground" data-testid="page-title">Home Feed</h1>
-            <div className="ml-auto">
-              <button className="gradient-bg text-white px-4 py-2 rounded-full text-sm font-semibold shadow-lg hover:shadow-xl transition-shadow" data-testid="button-create-post">
-                <span className="hidden sm:inline">Create Post</span>
-                <span className="sm:hidden">+</span>
-              </button>
-            </div>
+          <div className="flex h-16 items-center px-4 sm:px-6 lg:px-8">
+              <h1 className="text-xl font-semibold text-foreground">Home</h1>
           </div>
-        </div>
       </header>
-
-      {/* Main Content */}
       <main className="px-4 sm:px-6 lg:px-8 py-6">
-        <div className="max-w-2xl mx-auto space-y-6">
-          {/* Post Composer */}
-          <PostComposer />
-
-          {/* Feed Posts */}
-          <div className="space-y-6" data-testid="posts-feed">
-            {isLoading ? (
-              // Loading skeletons
-              Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="bg-card rounded-xl border border-border shadow-sm p-6">
-                  <div className="flex space-x-4">
-                    <Skeleton className="w-12 h-12 rounded-full" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-1/4" />
-                      <Skeleton className="h-4 w-full" />
-                      <Skeleton className="h-4 w-3/4" />
-                      <Skeleton className="h-32 w-full rounded-lg" />
-                    </div>
+          <div className="max-w-2xl mx-auto space-y-6">
+              {currentUserId && <PostComposer currentUserId={currentUserId} currentUserAvatar={currentUserProfile?.avatar_url} />}
+              {isFeedLoading && (
+                  Array.from({ length: 5 }).map((_, i) => (
+                      <Card key={i}><CardContent className="p-4"><Skeleton className="w-full h-24" /></CardContent></Card>
+                  ))
+              )}
+              {feed && feed.length > 0 ? (
+                  feed.map((post) => <PostCard key={post.id} post={post} />)
+              ) : !isFeedLoading ? (
+                  <div className="text-center py-12">
+                      <h3 className="text-lg font-semibold">Your Feed is Empty</h3>
+                      <p className="text-muted-foreground">Follow creators to see their posts here, or create your first post!</p>
                   </div>
-                </div>
-              ))
-            ) : posts && posts.length > 0 ? (
-              posts.map((post) => (
-                <PostCard key={post.id} post={post} />
-              ))
-            ) : (
-              <div className="text-center py-12">
-                <div className="text-muted-foreground mb-4">
-                  <svg className="w-16 h-16 mx-auto mb-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-4.5A1.125 1.125 0 0 1 10.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H5.625a1.125 1.125 0 0 1-1.125-1.125v-.5B4.5 0 4 .5 4 1.125v.5A1.125 1.125 0 0 1 2.875 2.75H.5a.5.5 0 0 0-.5.5v1.5c0 .621.504 1.125 1.125 1.125h2.625A1.125 1.125 0 0 0 5.25 4.75V3.375a2.25 2.25 0 0 1 2.25-2.25h1.5c.621 0 1.125.504 1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h4.5a2.25 2.25 0 0 1 2.25 2.25V15a2.25 2.25 0 0 1-2.25 2.25h-4.5A1.125 1.125 0 0 1 10.5 16.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H5.625A1.125 1.125 0 0 1 4.5 10.125V8.625A1.125 1.125 0 0 0 3.375 7.5H1.125A1.125 1.125 0 0 1 0 6.375v-1.5C0 4.254.504 3.75 1.125 3.75h2.25A1.125 1.125 0 0 0 4.5 2.625V1.125Z" />
-                  </svg>
-                </div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">No posts yet</h3>
-                <p className="text-muted-foreground">Be the first to share something with the community!</p>
-              </div>
-            )}
+              ) : null}
           </div>
-
-          {/* Load More Button */}
-          {posts && posts.length > 0 && (
-            <div className="text-center py-8">
-              <button className="bg-muted text-muted-foreground px-6 py-3 rounded-xl hover:bg-accent hover:text-accent-foreground transition-colors" data-testid="button-load-more">
-                Load More Posts
-              </button>
-            </div>
-          )}
-        </div>
       </main>
     </>
   );

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { supabase } from "@/lib/supabaseClient";
 
 interface VerificationModalProps {
   isOpen: boolean;
@@ -13,12 +14,10 @@ interface VerificationModalProps {
   selectedTier: 'blue' | 'gold';
 }
 
-// Mock current user - in real app this would come from auth context
-const CURRENT_USER_ID = "current-user-id";
-
 export default function VerificationModal({ isOpen, onClose, selectedTier }: VerificationModalProps) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null); // State to store the current user's ID
   const stripe = useStripe();
   const elements = useElements();
   const { toast } = useToast();
@@ -62,8 +61,11 @@ export default function VerificationModal({ isOpen, onClose, selectedTier }: Ver
   // Create subscription mutation
   const createSubscriptionMutation = useMutation({
     mutationFn: async () => {
+      if (!currentUserId) {
+        throw new Error("User not authenticated.");
+      }
       const response = await apiRequest("POST", "/api/create-subscription", {
-        userId: CURRENT_USER_ID,
+        userId: currentUserId, // Use the real user ID
         tier: selectedTier
       });
       return response.json();
@@ -79,6 +81,27 @@ export default function VerificationModal({ isOpen, onClose, selectedTier }: Ver
       });
     },
   });
+
+  // Get current user ID on component load
+  useEffect(() => {
+    const fetchSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        setCurrentUserId(session.user.id);
+      } else {
+        setCurrentUserId(null);
+        // Maybe close modal or show an error if no user is signed in
+      }
+    };
+    fetchSession();
+  }, []);
+
+  // Initialize subscription when modal opens and we have a user ID
+  useEffect(() => {
+    if (isOpen && currentUserId && !clientSecret) {
+      createSubscriptionMutation.mutate();
+    }
+  }, [isOpen, currentUserId, createSubscriptionMutation, clientSecret]);
 
   // Handle payment submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -121,13 +144,6 @@ export default function VerificationModal({ isOpen, onClose, selectedTier }: Ver
       setIsProcessing(false);
     }
   };
-
-  // Initialize subscription when modal opens
-  useEffect(() => {
-    if (isOpen && !clientSecret) {
-      createSubscriptionMutation.mutate();
-    }
-  }, [isOpen]);
 
   if (!isOpen) return null;
 

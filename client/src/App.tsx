@@ -3,17 +3,18 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/not-found";
+import NotFound  from "@/pages/not-found";
 import Home from "@/pages/home";
 import Explore from "@/pages/explore";
 import Chat from "@/pages/chat";
 import Wallet from "@/pages/wallet";
-import Profile from "@/pages/profile";
+import Profile from "@/pages/[username]";
 import Quest from "@/pages/quest";
 import Creators from "@/pages/creators";
 import Upgrade from "@/pages/upgrade";
 import Sidebar from "@/components/layout/sidebar";
 import MobileNav from "@/components/layout/mobile-nav";
+import PaymentPage from "@/components/payment/CryptoPaymentSomnia";
 
 function Router() {
   return (
@@ -26,6 +27,7 @@ function Router() {
       <Route path="/quest" component={Quest} />
       <Route path="/creators" component={Creators} />
       <Route path="/upgrade" component={Upgrade} />
+      <Route path="/payment" component={PaymentPage} />
       <Route component={NotFound} />
     </Switch>
   );

@@ -1,10 +1,21 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import VerificationBadge from "@/components/ui/verification-badge";
 import { useToast } from "@/hooks/use-toast";
 import type { Post } from "@shared/schema";
+import { getSupabaseClient } from "@/lib/supabaseClient";
+
+// Tipe data untuk pengguna, sesuaikan dengan skema tabel users kamu
+interface UserProfile {
+  id: string;
+  display_name: string;
+  username: string;
+  avatar_url: string;
+  is_verified: boolean;
+  verification_tier: 'blue' | 'gold' | null;
+}
 
 interface PostCardProps {
   post: Post;
@@ -12,17 +23,35 @@ interface PostCardProps {
 
 export default function PostCard({ post }: PostCardProps) {
   const [isLiked, setIsLiked] = useState(false);
+  const [user, setUser] = useState<UserProfile | null>(null);
   const { toast } = useToast();
 
-  // Mock user data - in real app this would come from API
-  const mockUser = {
-    id: post.authorId,
-    displayName: "Alex Chen",
-    username: "alexchen_web3",
-    avatar: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?ixlib=rb-4.0.3&auto=format&fit=crop&w=120&h=120",
-    isVerified: true,
-    verificationTier: "blue" as const,
-  };
+  useEffect(() => {
+    const fetchUser = async () => {
+      if (!post.authorId) return;
+
+      const { data, error } = await supabase
+        .from('profiles') // Ganti 'profiles' dengan nama tabel pengguna kamu di Supabase
+        .select(`
+          id,
+          display_name,
+          username,
+          avatar_url,
+          is_verified,
+          verification_tier
+        `)
+        .eq('id', post.authorId)
+        .single();
+
+      if (error) {
+        console.error('Error fetching user data:', error.message);
+      } else {
+        setUser(data);
+      }
+    };
+
+    fetchUser();
+  }, [post.authorId]);
 
   const handleLike = () => {
     setIsLiked(!isLiked);
@@ -30,8 +59,9 @@ export default function PostCard({ post }: PostCardProps) {
   };
 
   const handleShare = async () => {
+    if (!user) return; // Pastikan data user ada sebelum share
     const shareData = {
-      title: `Post by ${mockUser.displayName}`,
+      title: `Post by ${user.display_name}`,
       text: post.content,
       url: window.location.href,
     };
@@ -40,8 +70,7 @@ export default function PostCard({ post }: PostCardProps) {
       if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);
       } else {
-        // Fallback to clipboard
-        const shareText = `${post.content}\n\n- ${mockUser.displayName}\n\nShared from I9TE SocialFi`;
+        const shareText = `${post.content}\n\n- ${user.display_name}\n\nShared from I9TE SocialFi`;
         await navigator.clipboard.writeText(shareText);
         
         toast({
@@ -69,6 +98,11 @@ export default function PostCard({ post }: PostCardProps) {
     return `${Math.floor(diffInSeconds / 86400)}d`;
   };
 
+  // Tampilkan null atau placeholder jika data user belum dimuat
+  if (!user) {
+    return null;
+  }
+
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm p-6 hover:shadow-md transition-shadow" data-testid={`post-${post.id}`}>
       <div className="flex space-x-4">
@@ -76,9 +110,9 @@ export default function PostCard({ post }: PostCardProps) {
         <div className="flex-shrink-0">
           <div className="gradient-bg p-0.5 rounded-full">
             <Avatar className="w-12 h-12">
-              <AvatarImage src={mockUser.avatar} alt={`${mockUser.displayName} avatar`} />
+              <AvatarImage src={user.avatar_url} alt={`${user.display_name} avatar`} />
               <AvatarFallback className="bg-white">
-                {mockUser.displayName.charAt(0).toUpperCase()}
+                {user.display_name.charAt(0).toUpperCase()}
               </AvatarFallback>
             </Avatar>
           </div>
@@ -88,11 +122,11 @@ export default function PostCard({ post }: PostCardProps) {
           {/* Post Header */}
           <div className="flex items-center space-x-2 mb-3">
             <h4 className="font-semibold text-foreground" data-testid={`text-author-${post.id}`}>
-              {mockUser.displayName}
+              {user.display_name}
             </h4>
-            <VerificationBadge isVerified={mockUser.isVerified} tier={mockUser.verificationTier} />
+            <VerificationBadge isVerified={user.is_verified} tier={user.verification_tier} />
             <span className="text-muted-foreground text-sm" data-testid={`text-username-${post.id}`}>
-              @{mockUser.username}
+              @{user.username}
             </span>
             <span className="text-muted-foreground">•</span>
             <span className="text-muted-foreground text-sm" data-testid={`text-time-${post.id}`}>

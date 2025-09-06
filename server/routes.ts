@@ -1,22 +1,13 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
-import Stripe from "stripe";
 import { storage } from "./storage";
-import { insertPostSchema, insertCommentSchema, insertMessageSchema } from "@shared/schema";
-
-if (!process.env.STRIPE_SECRET_KEY) {
-  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
-}
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-  apiVersion: "2024-12-18.acacia",
-});
+import { insertPostSchema, insertCommentSchema, insertMessageSchema, insertUserSchema } from "@shared/schema";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
   
-  // WebSocket server for real-time chat
+  // --- WebSocket server for real-time chat ---
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
   const clients = new Map<string, WebSocket>();
   
@@ -59,7 +50,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  // Auth routes (simplified for demo)
+  // --- Auth routes ---
   app.post('/api/auth/register', async (req, res) => {
     try {
       const userData = insertUserSchema.parse(req.body);
@@ -70,22 +61,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post('/api/auth/login', async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      const user = await storage.getUserByEmail(email);
-      
-      if (!user || user.password !== password) {
-        return res.status(401).json({ message: 'Invalid credentials' });
-      }
-      
-      res.json({ user: { ...user, password: undefined } });
-    } catch (error: any) {
-      res.status(400).json({ message: error.message });
-    }
-  });
-
-  // Posts routes
+  // --- Posts routes ---
   app.get('/api/posts', async (req, res) => {
     try {
       const limit = parseInt(req.query.limit as string) || 20;
@@ -129,7 +105,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Comments routes
+  // --- Comments routes ---
   app.get('/api/posts/:id/comments', async (req, res) => {
     try {
       const { id } = req.params;
@@ -151,7 +127,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Messages routes
+  // --- Messages routes ---
   app.get('/api/messages/:otherUserId', async (req, res) => {
     try {
       const { otherUserId } = req.params;
@@ -168,7 +144,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Quest routes
+  // --- Quest routes ---
   app.get('/api/quests', async (req, res) => {
     try {
       const quests = await storage.getActiveQuests();
@@ -188,7 +164,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Transactions routes
+  // --- Transactions routes ---
   app.get('/api/users/:id/transactions', async (req, res) => {
     try {
       const { id } = req.params;
@@ -199,7 +175,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Trending/Explore routes
+  // --- Trending/Explore routes ---
   app.get('/api/posts/trending', async (req, res) => {
     try {
       const posts = await storage.getTrendingPosts();
@@ -223,7 +199,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Follow routes
+  // --- Follow routes ---
   app.post('/api/users/:id/follow', async (req, res) => {
     try {
       const { id } = req.params;
@@ -246,81 +222,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Stripe verification routes
-  app.post('/api/create-subscription', async (req, res) => {
+  // --- Upgrade Verified Endpoint ---
+  app.post('/api/upgradeVerified', async (req, res) => {
     try {
-      const { userId, tier } = req.body;
-      const user = await storage.getUser(userId);
-      
-      if (!user) {
-        return res.status(404).json({ message: 'User not found' });
+      const { userId, level, amount, token } = req.body;
+
+      if (!userId || !level || !amount || !token) {
+        return res.status(400).json({ error: "Missing parameters" });
       }
 
-      let priceId;
-      if (tier === 'blue') {
-        priceId = process.env.STRIPE_BLUE_PRICE_ID || 'price_blue_verification';
-      } else if (tier === 'gold') {
-        priceId = process.env.STRIPE_GOLD_PRICE_ID || 'price_gold_verification';
-      } else {
-        return res.status(400).json({ message: 'Invalid tier' });
+      if (!["Blue", "Gold"].includes(level)) {
+        return res.status(400).json({ error: "Invalid level, must be Blue or Gold" });
       }
 
-      let customer;
-      if (user.stripeCustomerId) {
-        customer = await stripe.customers.retrieve(user.stripeCustomerId);
-      } else {
-        customer = await stripe.customers.create({
-          email: user.email,
-          name: user.displayName,
-        });
-        await storage.updateStripeCustomerId(user.id, customer.id);
+      if (!["USDCe", "Somnia"].includes(token)) {
+        return res.status(400).json({ error: "Invalid token, must be USDCe or Somnia" });
       }
 
-      const subscription = await stripe.subscriptions.create({
-        customer: customer.id,
-        items: [{ price: priceId }],
-        payment_behavior: 'default_incomplete',
-        expand: ['latest_invoice.payment_intent'],
+      const transaction = await storage.createTransaction({
+        userId,
+        type: "Upgrade Verified",
+        level,
+        amount,
+        token,
       });
 
-      await storage.updateUserStripeInfo(user.id, {
-        customerId: customer.id, 
-        subscriptionId: subscription.id
-      });
+      await storage.updateUser(userId, { verifiedLevel: level });
 
-      res.json({
-        subscriptionId: subscription.id,
-        clientSecret: (subscription.latest_invoice as any)?.payment_intent?.client_secret,
-      });
-    } catch (error: any) {
-      res.status(400).json({ message: error.message });
-    }
-  });
-
-  // Webhook to handle successful payments
-  app.post('/api/stripe/webhook', async (req, res) => {
-    try {
-      const event = req.body;
-
-      if (event.type === 'invoice.payment_succeeded') {
-        const invoice = event.data.object;
-        const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
-        const customer = await stripe.customers.retrieve(subscription.customer as string);
-        
-        // Update user verification status
-        const user = await storage.getUserByEmail((customer as any).email);
-        if (user) {
-          const tier = subscription.items.data[0].price.id.includes('gold') ? 'gold' : 'blue';
-          await storage.updateUser(user.id, {
-            isVerified: true,
-            verificationTier: tier
-          });
-        }
-      }
-
-      res.json({ received: true });
-    } catch (error: any) {
-      res.status(400).json({ message: error.message });
+      res.json({ success: true, transaction });
+    } catch (err: any) {
+      console.error(err);
+      res.status(500).json({ error: err.message });
     }
   });
 
